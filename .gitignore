@@ -1,0 +1,22 @@
+# Signing keys & certificates
+*.p12
+*.jks
+*.keystore
+
+# Compiled bytecode & build outputs
+*.class
+classes_*/
+dex_*/
+unsigned.apk
+*.apk
+*.zip
+
+# Generated APK metadata (built by lsposed-fwspoof/build_apk.py)
+lsposed-fwspoof/AndroidManifest.xml
+lsposed-fwspoof/resources.arsc
+
+# Misc
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
