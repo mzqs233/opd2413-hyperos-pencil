@@ -1,6 +1,6 @@
 id=opd2413_hyperos_pencil
 name=OnePlus Pad 2 Pro HyperOS Pencil Fix
-version=v1.2.8
-versionCode=128
+version=v1.2.9
+versionCode=129
 author=OPD2413 HyperOS Port
-description=Deep Xiaomi Focus Pen Pro (P81C, 0x0022:0x5081, v8) spoofing for OnePlus Pencil Pro on HyperOS 4 (OPD2413/24926, 24924). Bind-mounts /product/etc/cust_features onto /mi_ext/product/etc/cust_features so HyperOSCustFeatureResolve loads support_pencil_engine=true, restoring PencilEngine double-tap/slide in Mi Notes & FreeNotes; mirrors Xiaomi official cmd:3002 haptic policy, instant dock charging card, stop_helper fix, cd / hot-reload fix, mksh subshell trap fix, ROTARY_ENCODER scroll + 196/197 bridge, and /dev/mipp_pen0 HOGP unblocker.
+description=Deep Xiaomi Focus Pen Pro (P81C, 0x0022:0x5081, v8) spoofing for OnePlus Pencil Pro on HyperOS 4 (OPD2413/24926, 24924). Maps 4d4503* -> mode 3 (ColorOS 17 official Pencil Pro 16384-level mode); bind-mounts /product/etc/cust_features onto /mi_ext/product/etc/cust_features so HyperOSCustFeatureResolve loads support_pencil_engine=true, restoring PencilEngine double-tap/slide in Mi Notes & FreeNotes; mirrors Xiaomi official cmd:3002 haptic policy, instant dock charging card, stop_helper fix, cd / hot-reload fix, mksh subshell trap fix, ROTARY_ENCODER scroll + 196/197 bridge, and /dev/mipp_pen0 HOGP unblocker.

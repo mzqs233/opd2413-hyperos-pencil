@@ -3,15 +3,16 @@
 将 **OnePlus Pencil Pro（一加智能手写笔 Pro，`0x22d9:0x386a`）** 深度适配到运行于 **一加平板 2 Pro（`OPD2413 / 24926`）** 上的 **Xiaomi HyperOS 4 DSU** 系统，在底层与系统交互层将其伪装为 **Xiaomi Focus Pen Pro（`P81C`，`0x0022:0x5081`，版本 `8`）**。
 
 本方案由两部分组成：
-- **KernelSU 模块（`v1.2.8`）**：核心驱动桥接、磁吸弹窗、滑动手势、官方震动策略与 `PencilEngine` 修复（无需 LSPosed 即可独立运行）。
+- **KernelSU 模块（`v1.2.9`）**：核心驱动桥接、真 16,384 级压感模式、磁吸弹窗、滑动手势、官方震动策略与 `PencilEngine` 修复（无需 LSPosed 即可独立运行）。
 - **LSPosed 辅助模块（`v1.0.1`）**：可选组件，用于伪装触控笔固件版本为 `9.9.9`，解锁设置页「上下滑动」开关 UI 并离线拦截 OTA 误推送。
 
 ---
 
 ## ✨ 已实现功能
 
-### 1. 基础书写、压感与 BLE HOGP 通道
+### 1. 基础书写、真 16,384 级压感与 BLE HOGP 通道
 - 通过 `/dev/mipp_pen0` 解除 HyperOS 4 对非小米笔的 HOGP 通道限制，支持正常书写、压感、磁吸配对与 120Hz 刷新率切换。
+- `v1.2.9` 将 `/proc/touchpanel/pencil_connected` 映射对齐 ColorOS 17 `IPeManager` 官方表（`4d4503*` → `mode=3`，取代旧款 `mode=2`），实测解锁真 14-bit **16,384 级压感**（原始 `ABS_PRESSURE` 由 `gcd=4` 变为 `gcd=1`、`mod 4` 四余数均匀分布，活跃报点率中位数 ≈ **238Hz**）。
 
 ### 2. 极速磁吸充电弹窗与离吸附电量卡片
 - 通过 `STYLUS_STATE_SOC` / `STYLUS_BATTERY_NOTIFY` 与自适应轮询（活跃 `0.5s` / 二次防抖 `0.25s` / 磁吸 `1s`），实现磁吸后极速弹出 ⚡ 充电卡片、离吸附后弹出电量卡片。
@@ -33,7 +34,7 @@
 - Hook `com.xiaomi.bluetooth` 内的两处服务：
   - `MiuiBleOobHelperService`（通过 `mMessengerHandle` 动态定位内部 `Handler`）：在未连接真小米笔且 `setting_stylus_version > 0` 时，拦截 `msg.what=300` 并直接回传 `msg.what=301`（`vid="34"`、`pid="20609"`、`version="9.9.9"`、`deviceName="Xiaomi Focus Pen Pro"`、`battery="100"`），解锁设置中「上下滑动」开关；同时拦截 `msg.what=200` 禁止对一加笔执行小米 OTA/DFU 刷写。
   - `StylusOtaService`（动态定位内部 `Handler`）：拦截 `version="9.9.9"` 的 `msg.what=400` 更新检查，离线回传 `msg.what=401`（`checkResult=210`、`remoteVersion="9.9.9"`），显示「已是最新版本」。
-- 不干涉 `msg.what=3002`，与 `opd2413_hyperos_pencil v1.2.8` 官方震动策略完全兼容。
+- 不干涉 `msg.what=3002`，与 `opd2413_hyperos_pencil v1.2.9` 官方震动策略完全兼容。
 
 ---
 
@@ -41,7 +42,7 @@
 
 ```text
 .
-├── ksu-module/                 # KernelSU 模块本体 (v1.2.8)
+├── ksu-module/                 # KernelSU 模块本体 (v1.2.9)
 │   ├── module.prop
 │   ├── customize.sh
 │   ├── post-fs-data.sh         # 启动早期挂载 /mi_ext/product/etc/cust_features
@@ -68,8 +69,8 @@
 ## 🚀 安装与使用
 
 ### 方式一：直接使用 Release 预编译包（推荐）
-前往 [GitHub Releases](https://github.com/mzqs233/opd2413-hyperos-pencil/releases/tag/v1.2.8) 下载：
-1. **`opd2413-hyperos-pencil-v1.2.8.zip`**
+前往 [GitHub Releases](https://github.com/mzqs233/opd2413-hyperos-pencil/releases/tag/v1.2.9) 下载：
+1. **`opd2413-hyperos-pencil-v1.2.9.zip`**
    - 在 KernelSU 管理器中刷入并重启一次 DSU（确保 `post-fs-data.sh` 在 `system_server` 启动前挂载 `cust_features`）。
 2. **`opd2413-pencil-fwspoof-v1.0.1.apk`**（可选，需 Zygisk + LSPosed）
    - 安装 APK 后，打开 **LSPosed 管理器 → 模块 → 启用「OPD2413 触控笔固件伪装」**。
