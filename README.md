@@ -3,7 +3,7 @@
 将 **OnePlus Pencil Pro（一加智能手写笔 Pro，`0x22d9:0x386a`）** 深度适配到运行于 **一加平板 2 Pro（`OPD2413 / 24926`）** 上的 **Xiaomi HyperOS 4 DSU** 系统，在底层与系统交互层将其伪装为 **Xiaomi Focus Pen Pro（`P81C`，`0x0022:0x5081`，版本 `8`）**。
 
 本方案由两部分组成：
-- **KernelSU 模块（`v1.2.11`）**：核心驱动桥接、真 16,384 级压感模式、蓝牙显示名自动伪装、磁吸弹窗（含关蓝牙磁吸「点击连接」提醒）、滑动手势、官方震动策略与 `PencilEngine` 修复（无需 LSPosed 即可独立运行）。
+- **KernelSU 模块（`v1.2.12`）**：核心驱动桥接、真 16,384 级压感模式、蓝牙显示名自动伪装、磁吸弹窗（含关蓝牙磁吸「点击连接」提醒）、滑动手势、官方震动策略与 `PencilEngine` 修复（无需 LSPosed 即可独立运行）。
 - **LSPosed 辅助模块（`v1.0.1`）**：可选组件，用于伪装触控笔固件版本为 `9.9.9`，解锁设置页「上下滑动」开关 UI 并离线拦截 OTA 误推送。
 
 ---
@@ -18,6 +18,7 @@
 ### 2. 极速磁吸充电弹窗、离吸附电量卡片与关蓝牙「点击连接」提醒
 - 通过 `STYLUS_STATE_SOC` / `STYLUS_BATTERY_NOTIFY` 与自适应轮询（活跃 `0.5s` / 二次防抖 `0.25s` / 磁吸 `1s`），实现磁吸后极速弹出 ⚡ 充电卡片、离吸附后弹出电量卡片。
 - `v1.2.11` 还原小米官方 `MiuiBleOobHelperService` 行为：蓝牙关闭时磁吸吸附手写笔，自动发送 `STYLUS_STATE_SOC`（`state=4, connect=0`）唤起顶部原生「点击连接」悬浮胶囊卡片；点击后由系统 `SecurityCore` 一键开启蓝牙并显示「正在连接」，模块待蓝牙就绪后自动完成配对/回连，并平滑切换为原生充电卡片（若未配对且配对失败则切换为原生连接失败卡片）。
+- `v1.2.12` 修复 KernelSU 热重载时 `service.sh` 留在管理器 app cgroup 中导致切回后台被 Cached App Freezer 冻结的问题（主动逃逸至根 cgroup），并兼容 Android 17 `dumpsys bluetooth_manager` 的 `State: ON` 输出格式。
 
 ### 3. 无鼠标全局上下滑动手势
 - `pencil_input_bridge` 使用 `EVIOCGRAB` 接管手写笔原生滚动输入，创建纯滚轮虚拟设备 `OnePlus Pencil Scroll`（`ROTARY_ENCODER`）并桥接 `KEYCODE_196/197` TouchFilm 事件，彻底消除屏幕上的鼠标光标，支持抖音、微信、小红书、阅读器等场景上下滑动。
@@ -36,7 +37,7 @@
 - Hook `com.xiaomi.bluetooth` 内的两处服务：
   - `MiuiBleOobHelperService`（通过 `mMessengerHandle` 动态定位内部 `Handler`）：在未连接真小米笔且 `setting_stylus_version > 0` 时，拦截 `msg.what=300` 并直接回传 `msg.what=301`（`vid="34"`、`pid="20609"`、`version="9.9.9"`、`deviceName="Xiaomi Focus Pen Pro"`、`battery="100"`），解锁设置中「上下滑动」开关；同时拦截 `msg.what=200` 禁止对一加笔执行小米 OTA/DFU 刷写。
   - `StylusOtaService`（动态定位内部 `Handler`）：拦截 `version="9.9.9"` 的 `msg.what=400` 更新检查，离线回传 `msg.what=401`（`checkResult=210`、`remoteVersion="9.9.9"`），显示「已是最新版本」。
-- 不干涉 `msg.what=3002`，与 `opd2413_hyperos_pencil v1.2.11` 官方震动策略完全兼容。
+- 不干涉 `msg.what=3002`，与 `opd2413_hyperos_pencil v1.2.12` 官方震动策略完全兼容。
 
 ---
 
@@ -44,7 +45,7 @@
 
 ```text
 .
-├── ksu-module/                 # KernelSU 模块本体 (v1.2.11)
+├── ksu-module/                 # KernelSU 模块本体 (v1.2.12)
 │   ├── module.prop
 │   ├── customize.sh
 │   ├── post-fs-data.sh         # 启动早期挂载 /mi_ext/product/etc/cust_features
@@ -71,8 +72,8 @@
 ## 🚀 安装与使用
 
 ### 方式一：直接使用 Release 预编译包（推荐）
-前往 [GitHub Releases](https://github.com/mzqs233/opd2413-hyperos-pencil/releases/tag/v1.2.11) 下载：
-1. **`opd2413-hyperos-pencil-v1.2.11.zip`**
+前往 [GitHub Releases](https://github.com/mzqs233/opd2413-hyperos-pencil/releases/tag/v1.2.12) 下载：
+1. **`opd2413-hyperos-pencil-v1.2.12.zip`**
    - 在 KernelSU 管理器中刷入并重启一次 DSU（确保 `post-fs-data.sh` 在 `system_server` 启动前挂载 `cust_features`）。
 2. **`opd2413-pencil-fwspoof-v1.0.1.apk`**（可选，需 Zygisk + LSPosed）
    - 安装 APK 后，打开 **LSPosed 管理器 → 模块 → 启用「OPD2413 触控笔固件伪装」**。

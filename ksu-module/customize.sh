@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.10 installer
+# OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.12 installer
 
 PRJ=$(getprop ro.boot.prjname)
 case "$PRJ" in
@@ -57,7 +57,8 @@ case "$HYPEROS_VER" in
         ;;
 esac
 
-ui_print "- Installed OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.10"
+ui_print "- Installed OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.12"
+ui_print "- BT-off dock: shows native HyperOS 'tap to connect' card and escapes app cgroup freezer on hot-reload"
 ui_print "- Alias: auto-renames Bluetooth display alias to 'Xiaomi Focus Pen Pro' (keeps raw getName)"
 ui_print "- Pressure: matches ColorOS 17 mapping (4D45.03 -> mode 3 on pencil_connected)"
 ui_print "- Fix: bind-mounts /mi_ext/product/etc/cust_features so PencilEngine works in Mi Notes & 3rd-party note apps"
@@ -72,7 +73,7 @@ case "$HYPEROS_VER" in
     OS*)
         LIVE_MOD=/data/adb/modules/opd2413_hyperos_pencil
         if [ -d "$LIVE_MOD" ] && [ ! -e "$LIVE_MOD/disable" ] && [ ! -e "$LIVE_MOD/remove" ]; then
-            ui_print "- Live hot-reloading running v1.2.10 service (no reboot needed)..."
+            ui_print "- Live hot-reloading running v1.2.12 service (no reboot needed)..."
             mkdir -p "$LIVE_MOD/bin" 2>/dev/null
             if [ "$MODPATH" != "$LIVE_MOD" ]; then
                 cp -f "$MODPATH/module.prop" "$LIVE_MOD/module.prop" 2>/dev/null
@@ -88,9 +89,15 @@ case "$HYPEROS_VER" in
             pkill -f "MiuiStylusBleHelper:D" 2>/dev/null || true
             pkill -f "PencilBond serve" 2>/dev/null || true
             pkill -f "pencil_input_bridge" 2>/dev/null || true
+            sleep 0.2
+            pkill -9 -f "opd2413_hyperos_pencil/service.sh" 2>/dev/null || true
+            pkill -9 -f "pencil_input_bridge" 2>/dev/null || true
             (
                 exec 0</dev/null 1>/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
                 cd / 2>/dev/null || true
+                for _cg in /sys/fs/cgroup/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs; do
+                    [ -w "$_cg" ] && printf '%s\n' "$$" > "$_cg" 2>/dev/null || true
+                done
                 sleep 1
                 exec /system/bin/sh "$LIVE_MOD/service.sh"
             ) &

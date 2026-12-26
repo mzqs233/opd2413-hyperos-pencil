@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.11
+# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.12
 # Features:
 #   - Full BLE GATT wakeup (2c390101 + 2c90010101) without requiring HID Uniq
 #   - Double-tap / single-click / long-press notify subscription (18093398 / 180938ac)
@@ -11,6 +11,11 @@
 
 set -u
 cd / 2>/dev/null || true
+
+# Escape app cgroup/freezer when hot-reloaded from KernelSU Manager
+for _cg in /sys/fs/cgroup/cgroup.procs /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/blkio/cgroup.procs; do
+    [ -w "$_cg" ] && printf '%s\n' "$$" > "$_cg" 2>/dev/null || true
+done
 
 IN_SUBSHELL=0
 MODDIR=${MODDIR:-}
@@ -192,17 +197,17 @@ read_dock_mac() {
     esac
 }
 
+bt_adapter_enabled() {
+    dumpsys bluetooth_manager 2>/dev/null | grep -Eq '^[[:space:]]*(enabled: true|State:[[:space:]]+ON$)'
+}
+
 bt_is_on() {
     local st
     st=$(settings get global bluetooth_on 2>/dev/null)
     if [ "$st" = "1" ]; then
         return 0
     fi
-    dumpsys bluetooth_manager 2>/dev/null | grep -q 'enabled: true'
-}
-
-bt_adapter_enabled() {
-    dumpsys bluetooth_manager 2>/dev/null | grep -q 'enabled: true'
+    bt_adapter_enabled
 }
 
 has_bonded_pencil() {
@@ -470,7 +475,7 @@ last_slide_opt=1
 bt_off_dock_prompted=0
 bt_off_dock_ts=0
 
-klog "start v1.2.11 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null)"
+klog "start v1.2.12 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null) cgroup=$(grep '^0::' "/proc/$$/cgroup" 2>/dev/null)"
 ensure_hyperos_stylus_settings
 start_bridge
 
