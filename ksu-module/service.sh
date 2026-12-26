@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.10
+# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.11
 # Features:
 #   - Full BLE GATT wakeup (2c390101 + 2c90010101) without requiring HID Uniq
 #   - Double-tap / single-click / long-press notify subscription (18093398 / 180938ac)
@@ -198,6 +198,10 @@ bt_is_on() {
     if [ "$st" = "1" ]; then
         return 0
     fi
+    dumpsys bluetooth_manager 2>/dev/null | grep -q 'enabled: true'
+}
+
+bt_adapter_enabled() {
     dumpsys bluetooth_manager 2>/dev/null | grep -q 'enabled: true'
 }
 
@@ -463,8 +467,10 @@ loop_tick=0
 connect_card_shown=0
 last_notified_bat=
 last_slide_opt=1
+bt_off_dock_prompted=0
+bt_off_dock_ts=0
 
-klog "start v1.2.10 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null)"
+klog "start v1.2.11 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null)"
 ensure_hyperos_stylus_settings
 start_bridge
 
@@ -522,7 +528,7 @@ EOF
 
     if [ "$loop_tick" -eq 1 ] || [ "$hid_found" != "$prev_hid_found" ] || \
        [ "$dock_mac" != "$prev_dock_mac" ] || [ "$present" != "$prev_present" ] || \
-       [ "$((now - last_bt_check))" -ge 3 ]; then
+       [ "$bt_off_dock_prompted" != "0" ] || [ "$((now - last_bt_check))" -ge 3 ]; then
         bt_on=0
         if bt_is_on; then
             bt_on=1
@@ -611,73 +617,188 @@ EOF
         chmod 0644 "$marker.new" 2>/dev/null &&
         mv -f "$marker.new" "$marker" 2>/dev/null
 
-    # 5b. Native HyperOS charging card on active -> charging_dock transition (parallel to stop_helper)
-    if [ "$prev_charging_dock" = "0" ] && [ "$charging_dock" = "1" ] && [ "$prev_active" = "1" ]; then
-        toast_addr=
-        if [ -n "$hid_addr" ]; then
-            toast_addr=$hid_addr
-        elif [ -n "$saved_mac" ]; then
-            toast_addr=$saved_mac
+    # 5b. Native HyperOS dock card: BT-off tap-to-connect prompt or charging card
+    if [ "$prev_charging_dock" = "0" ] && [ "$charging_dock" = "1" ]; then
+        bt_on=0
+        if bt_is_on; then
+            bt_on=1
         fi
-        (
-            IN_SUBSHELL=1; trap - EXIT TERM INT HUP
-            bat=
-            rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
-            case "$rv" in
-                ''|*[!0-9]*) ;;
-                *)
-                    if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
-                        bat=$rv
-                    fi
-                    ;;
-            esac
-            if [ -z "$bat" ]; then
-                bat=$(read_cached_battery)
+        has_bonded=$(has_bonded_pencil)
+        last_bt_check=$now
+
+        if [ "$bt_on" = "0" ]; then
+            bt_off_dock_prompted=1
+            bt_off_dock_ts=$now
+            (
+                IN_SUBSHELL=1; trap - EXIT TERM INT HUP
+                bat=
+                rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
+                case "$rv" in
+                    ''|*[!0-9]*) ;;
+                    *)
+                        if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
+                            bat=$rv
+                        fi
+                        ;;
+                esac
+                if [ -z "$bat" ]; then
+                    bat=$(read_cached_battery)
+                fi
+                if [ -z "$bat" ]; then
+                    bat=100
+                fi
+                klog "bt-off dock: showing native tap-to-connect card (bat=$bat)"
+                send_stylus_card "$bat" 4 0
+            ) &
+        elif [ "$prev_active" = "1" ]; then
+            toast_addr=
+            if [ -n "$hid_addr" ]; then
+                toast_addr=$hid_addr
+            elif [ -n "$saved_mac" ]; then
+                toast_addr=$saved_mac
             fi
-            if [ -z "$bat" ]; then
-                for _try in 1 2; do
-                    sleep 0.5
+            (
+                IN_SUBSHELL=1; trap - EXIT TERM INT HUP
+                bat=
+                rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
+                case "$rv" in
+                    ''|*[!0-9]*) ;;
+                    *)
+                        if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
+                            bat=$rv
+                        fi
+                        ;;
+                esac
+                if [ -z "$bat" ]; then
+                    bat=$(read_cached_battery)
+                fi
+                if [ -z "$bat" ]; then
+                    for _try in 1 2; do
+                        sleep 0.5
+                        rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
+                        case "$rv" in
+                            ''|*[!0-9]*) ;;
+                            *)
+                                if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
+                                    bat=$rv
+                                    break
+                                fi
+                                ;;
+                        esac
+                    done
+                fi
+                if [ -z "$bat" ] && [ "$bt_on" = "1" ]; then
+                    case "$toast_addr" in
+                        ''|*[!0-9a-fA-F:]*) ;;
+                        *[1-9a-fA-F]*)
+                            ensure_jar || true
+                            out=$(su -Z u:r:shell:s0 2000 -c "cd / && CLASSPATH='$jar' exec app_process /system/bin PencilBond battery-read '$toast_addr'" 2>/dev/null)
+                            br=$(printf '%s\n' "$out" | sed -n 's/^BATTERY \([0-9][0-9]*\)$/\1/p' | tail -n 1)
+                            case "$br" in
+                                ''|*[!0-9]*) ;;
+                                *)
+                                    if [ "$br" -ge 0 ] && [ "$br" -le 100 ]; then
+                                        bat=$br
+                                    fi
+                                    ;;
+                            esac
+                            ;;
+                    esac
+                fi
+                if [ -n "$bat" ] && write_cached_battery "$bat"; then
+                    klog "battery: docked charging card ${bat}%"
+                    send_stylus_card "$bat" 4 2
+                    send_stylus_battery_notify "$bat" 4
+                else
+                    klog "battery: docked transition but battery level unavailable"
+                fi
+            ) &
+        fi
+    fi
+    prev_charging_dock=$charging_dock
+    prev_active=$pen_active
+
+    # 5c. Follow up after user taps "点击连接" (or turns BT on) while still docked
+    if [ "$charging_dock" = "0" ]; then
+        bt_off_dock_prompted=0
+    elif [ "$bt_off_dock_prompted" = "1" ] && [ "$bt_on" = "1" ]; then
+        if bt_adapter_enabled; then
+            if [ "$has_bonded" = "0" ] || { [ -n "$dock_mac" ] && [ -n "$paired_mac" ] && [ "$dock_mac" != "$paired_mac" ]; }; then
+                bt_off_dock_prompted=2
+                next_pair=0
+            else
+                bt_off_dock_prompted=0
+                toast_addr=
+                if [ -n "$dock_mac" ]; then
+                    toast_addr=$dock_mac
+                elif [ -n "$saved_mac" ]; then
+                    toast_addr=$saved_mac
+                fi
+                (
+                    IN_SUBSHELL=1; trap - EXIT TERM INT HUP
+                    bat=
+                    real_bat=0
                     rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
                     case "$rv" in
                         ''|*[!0-9]*) ;;
                         *)
                             if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
                                 bat=$rv
-                                break
+                                real_bat=1
                             fi
                             ;;
                     esac
-                done
-            fi
-            if [ -z "$bat" ] && [ "$bt_on" = "1" ]; then
-                case "$toast_addr" in
-                    ''|*[!0-9a-fA-F:]*) ;;
-                    *[1-9a-fA-F]*)
-                        ensure_jar || true
-                        out=$(su -Z u:r:shell:s0 2000 -c "cd / && CLASSPATH='$jar' exec app_process /system/bin PencilBond battery-read '$toast_addr'" 2>/dev/null)
-                        br=$(printf '%s\n' "$out" | sed -n 's/^BATTERY \([0-9][0-9]*\)$/\1/p' | tail -n 1)
-                        case "$br" in
-                            ''|*[!0-9]*) ;;
-                            *)
-                                if [ "$br" -ge 0 ] && [ "$br" -le 100 ]; then
-                                    bat=$br
-                                fi
+                    if [ -z "$bat" ]; then
+                        bat=$(read_cached_battery)
+                        [ -n "$bat" ] && real_bat=1
+                    fi
+                    if [ -z "$bat" ]; then
+                        for _try in 1 2; do
+                            sleep 0.5
+                            rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
+                            case "$rv" in
+                                ''|*[!0-9]*) ;;
+                                *)
+                                    if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
+                                        bat=$rv
+                                        real_bat=1
+                                        break
+                                    fi
+                                    ;;
+                            esac
+                        done
+                    fi
+                    if [ -z "$bat" ]; then
+                        case "$toast_addr" in
+                            ''|*[!0-9a-fA-F:]*) ;;
+                            *[1-9a-fA-F]*)
+                                ensure_jar || true
+                                out=$(su -Z u:r:shell:s0 2000 -c "cd / && CLASSPATH='$jar' exec app_process /system/bin PencilBond battery-read '$toast_addr'" 2>/dev/null)
+                                br=$(printf '%s\n' "$out" | sed -n 's/^BATTERY \([0-9][0-9]*\)$/\1/p' | tail -n 1)
+                                case "$br" in
+                                    ''|*[!0-9]*) ;;
+                                    *)
+                                        if [ "$br" -ge 0 ] && [ "$br" -le 100 ]; then
+                                            bat=$br
+                                            real_bat=1
+                                        fi
+                                        ;;
+                                esac
                                 ;;
                         esac
-                        ;;
-                esac
+                    fi
+                    if [ -z "$bat" ]; then
+                        bat=100
+                    elif [ "$real_bat" = "1" ]; then
+                        write_cached_battery "$bat" || true
+                    fi
+                    klog "bt-off dock: BT enabled, transitioning card to charging (${bat}%)"
+                    send_stylus_card "$bat" 4 2
+                    send_stylus_battery_notify "$bat" 4
+                ) &
             fi
-            if [ -n "$bat" ] && write_cached_battery "$bat"; then
-                klog "battery: docked charging card ${bat}%"
-                send_stylus_card "$bat" 4 2
-                send_stylus_battery_notify "$bat" 4
-            else
-                klog "battery: docked transition but battery level unavailable"
-            fi
-        ) &
+        fi
     fi
-    prev_charging_dock=$charging_dock
-    prev_active=$pen_active
 
     # 6. Check pair_pid completion & initiate pairing only when needed
     if [ -n "$pair_pid" ]; then
@@ -692,8 +813,64 @@ EOF
                 has_bonded=1
                 next_connect=0
                 backoff=5
+                if [ "$bt_off_dock_prompted" = "2" ] && [ "$charging_dock" = "1" ]; then
+                    bt_off_dock_prompted=0
+                    toast_addr=$pair_address
+                    (
+                        IN_SUBSHELL=1; trap - EXIT TERM INT HUP
+                        bat=
+                        real_bat=0
+                        rv=$(tr -d ' \t\r\n' < "$RX_SOC" 2>/dev/null)
+                        case "$rv" in
+                            ''|*[!0-9]*) ;;
+                            *)
+                                if [ "$rv" -ge 1 ] && [ "$rv" -le 100 ]; then
+                                    bat=$rv
+                                    real_bat=1
+                                fi
+                                ;;
+                        esac
+                        if [ -z "$bat" ]; then
+                            bat=$(read_cached_battery)
+                            [ -n "$bat" ] && real_bat=1
+                        fi
+                        if [ -z "$bat" ]; then
+                            case "$toast_addr" in
+                                ''|*[!0-9a-fA-F:]*) ;;
+                                *[1-9a-fA-F]*)
+                                    ensure_jar || true
+                                    out=$(su -Z u:r:shell:s0 2000 -c "cd / && CLASSPATH='$jar' exec app_process /system/bin PencilBond battery-read '$toast_addr'" 2>/dev/null)
+                                    br=$(printf '%s\n' "$out" | sed -n 's/^BATTERY \([0-9][0-9]*\)$/\1/p' | tail -n 1)
+                                    case "$br" in
+                                        ''|*[!0-9]*) ;;
+                                        *)
+                                            if [ "$br" -ge 0 ] && [ "$br" -le 100 ]; then
+                                                bat=$br
+                                                real_bat=1
+                                            fi
+                                            ;;
+                                    esac
+                                    ;;
+                            esac
+                        fi
+                        if [ -z "$bat" ]; then
+                            bat=100
+                        elif [ "$real_bat" = "1" ]; then
+                            write_cached_battery "$bat" || true
+                        fi
+                        klog "bt-off dock: bond succeeded, transitioning card to charging (${bat}%)"
+                        send_stylus_card "$bat" 4 2
+                        send_stylus_battery_notify "$bat" 4
+                    ) &
+                fi
             else
                 klog "pair: BLE pairing failed ($pair_address)"
+                if [ "$bt_off_dock_prompted" = "2" ]; then
+                    bt_off_dock_prompted=0
+                    if [ "$charging_dock" = "1" ]; then
+                        send_stylus_card 100 4 4
+                    fi
+                fi
             fi
             pair_pid=
             next_pair=$((now + 20))
@@ -701,7 +878,8 @@ EOF
     fi
 
     if [ "$bt_on" = "1" ] && [ "$present" = "1" ] && [ -n "$dock_mac" ] && \
-       [ -z "$helper" ] && [ -z "$pair_pid" ] && [ "$now" -ge "$next_pair" ]; then
+       [ -z "$helper" ] && [ -z "$pair_pid" ] && [ "$now" -ge "$next_pair" ] && \
+       { [ "$bt_off_dock_prompted" != "1" ] || bt_adapter_enabled; }; then
         if [ "$has_bonded" = "0" ] || [ "$dock_mac" != "$paired_mac" ]; then
             if [ "$has_bonded" = "1" ] && [ -n "$saved_mac" ] && [ "$dock_mac" = "$saved_mac" ]; then
                 paired_mac=$dock_mac
