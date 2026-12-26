@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.9
+# OnePlus Pad 2 Pro (24926) / OPPO Pad 4 Pro (24924) HyperOS Pencil Fix v1.2.10
 # Features:
 #   - Full BLE GATT wakeup (2c390101 + 2c90010101) without requiring HID Uniq
 #   - Double-tap / single-click / long-press notify subscription (18093398 / 180938ac)
@@ -207,7 +207,7 @@ has_bonded_pencil() {
         /Bonded devices:/ { in_b = 1; next }
         in_b && /^[[:space:]]*$/ { in_b = 0 }
         in_b {
-            if (tolower($0) ~ /pencil|stylus/) {
+            if (tolower($0) ~ /pencil|stylus|focus pen/) {
                 print 1
                 found = 1
                 exit
@@ -464,7 +464,7 @@ connect_card_shown=0
 last_notified_bat=
 last_slide_opt=1
 
-klog "start v1.2.9 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null)"
+klog "start v1.2.10 project=$project hyperos=$hyperos_version mode_120=$mode_120 present=$(cat "$PRESENT" 2>/dev/null)"
 ensure_hyperos_stylus_settings
 start_bridge
 

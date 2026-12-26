@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.9 installer
+# OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.10 installer
 
 PRJ=$(getprop ro.boot.prjname)
 case "$PRJ" in
@@ -57,7 +57,8 @@ case "$HYPEROS_VER" in
         ;;
 esac
 
-ui_print "- Installed OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.9"
+ui_print "- Installed OnePlus Pad 2 Pro HyperOS Pencil Fix v1.2.10"
+ui_print "- Alias: auto-renames Bluetooth display alias to 'Xiaomi Focus Pen Pro' (keeps raw getName)"
 ui_print "- Pressure: matches ColorOS 17 mapping (4D45.03 -> mode 3 on pencil_connected)"
 ui_print "- Fix: bind-mounts /mi_ext/product/etc/cust_features so PencilEngine works in Mi Notes & 3rd-party note apps"
 ui_print "- Haptics: mirrors Xiaomi official TouchFilmManager/BleHelper (cmd:3002) policy for double-tap & slide"
@@ -71,7 +72,7 @@ case "$HYPEROS_VER" in
     OS*)
         LIVE_MOD=/data/adb/modules/opd2413_hyperos_pencil
         if [ -d "$LIVE_MOD" ] && [ ! -e "$LIVE_MOD/disable" ] && [ ! -e "$LIVE_MOD/remove" ]; then
-            ui_print "- Live hot-reloading running v1.2.9 service (no reboot needed)..."
+            ui_print "- Live hot-reloading running v1.2.10 service (no reboot needed)..."
             mkdir -p "$LIVE_MOD/bin" 2>/dev/null
             if [ "$MODPATH" != "$LIVE_MOD" ]; then
                 cp -f "$MODPATH/module.prop" "$LIVE_MOD/module.prop" 2>/dev/null

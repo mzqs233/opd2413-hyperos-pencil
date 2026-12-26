@@ -73,6 +73,7 @@ public final class PencilBond {
     private static final Path PRESENT = Path.of("/sys/class/oplus_wireless/pencil/present");
     private static final Path BLE_MAC = Path.of("/sys/class/oplus_wireless/pencil/ble_mac_addr");
 
+    private static final String SPOOF_BT_ALIAS = "Xiaomi Focus Pen Pro";
     private static final char[] HEX = "0123456789abcdef".toCharArray();
     private static volatile boolean sHidConnected = false;
 
@@ -99,7 +100,48 @@ public final class PencilBond {
     }
 
     static boolean isPencilName(String name) {
-        return name != null && name.toLowerCase(Locale.ROOT).contains("pencil");
+        if (name == null) return false;
+        String low = name.toLowerCase(Locale.ROOT);
+        return low.contains("pencil") || low.contains("focus pen");
+    }
+
+    private static String getDeviceAlias(BluetoothDevice dev) {
+        try {
+            Method m = BluetoothDevice.class.getMethod("getAlias");
+            Object res = m.invoke(dev);
+            return res instanceof String ? (String) res : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static int ensureStylusAlias(BluetoothDevice dev, String customAlias) {
+        String target = (customAlias != null && !customAlias.isEmpty()) ? customAlias : SPOOF_BT_ALIAS;
+        String rawName = dev.getName();
+        String curAlias = getDeviceAlias(dev);
+        if (target.equals(curAlias)) {
+            return 0;
+        }
+        if (customAlias == null || customAlias.isEmpty()) {
+            String lowCur = curAlias == null ? "" : curAlias.toLowerCase(Locale.ROOT);
+            boolean shouldAutoRename = curAlias == null || curAlias.isEmpty()
+                    || curAlias.equals(rawName)
+                    || lowCur.contains("oneplus")
+                    || lowCur.contains("oppo");
+            if (!shouldAutoRename) {
+                return 0;
+            }
+        }
+        try {
+            Method m = BluetoothDevice.class.getMethod("setAlias", String.class);
+            Object resObj = m.invoke(dev, target);
+            int res = (resObj instanceof Integer) ? (Integer) resObj : 0;
+            log("BT alias set: " + target + " (prev=" + curAlias + ", res=" + res + ")");
+            return res;
+        } catch (Throwable t) {
+            log("BT alias set failed: " + t);
+            return -1;
+        }
     }
 
     public static void main(String[] args) {
@@ -138,6 +180,28 @@ public final class PencilBond {
                 return 0;
             }
             return 8;
+        }
+
+        if ("set-alias".equals(cmd)) {
+            if (!adapter.isEnabled()) {
+                log("Bluetooth is off.");
+                return 2;
+            }
+            String addr = args.length > 1 ? args[1] : "-";
+            String aliasArg = args.length > 2 ? args[2] : null;
+            BluetoothDevice dev = "-".equals(addr) ? findBondedPencilAny(adapter) : addressedDevice(adapter, addr);
+            if (dev == null) {
+                log("No bonded pencil found.");
+                return 6;
+            }
+            attributeToShell(dev);
+            if (dev.getBondState() != BluetoothDevice.BOND_BONDED) {
+                log("Pencil is not bonded: " + dev.getBondState());
+                return 6;
+            }
+            int res = ensureStylusAlias(dev, aliasArg);
+            log("getAlias()=" + getDeviceAlias(dev) + " getName()=" + dev.getName());
+            return res == 0 ? 0 : 1;
         }
 
         if ("serve-oneplus".equals(cmd)) {
@@ -270,6 +334,7 @@ public final class PencilBond {
         int state = dev.getBondState();
         log("Initial bond state=" + state);
         if (state == BluetoothDevice.BOND_BONDED) {
+            ensureStylusAlias(dev, null);
             return 0;
         }
         if (state != BluetoothDevice.BOND_BONDING) {
@@ -292,6 +357,7 @@ public final class PencilBond {
             }
             if (state == BluetoothDevice.BOND_BONDED) {
                 log("Pencil bonded. Device name=" + dev.getName());
+                ensureStylusAlias(dev, null);
                 return 0;
             }
             if (state == BluetoothDevice.BOND_NONE && i >= 3) {
@@ -408,6 +474,7 @@ public final class PencilBond {
             log("Expected a bonded pencil, got " + dev.getName());
             return 6;
         }
+        ensureStylusAlias(dev, null);
         log("Pencil ready for GATT. Device name=" + dev.getName());
         return probe(ctx, adapter, dev, true, marker, ready);
     }
